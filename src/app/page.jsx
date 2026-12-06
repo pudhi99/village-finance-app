@@ -496,6 +496,7 @@ export default function Home() {
             {activeTab === 'ledger' && (
               <LedgerView
                 ledgerData={ledgerData}
+                disbursementData={investmentsData || dashboardData}
                 onOpenAddLedger={handleOpenAddLedger}
               />
             )}

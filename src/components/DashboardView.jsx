@@ -128,7 +128,7 @@ export default function DashboardView({ data, onNavigate, onOpenAddCustomer }) {
             {formatINR(kpis.expectedGrossProfit)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold">
-            మొత్తం వ్యాపార ఆస్తి {formatINR(kpis.totalPortfolio)}
+            ఇచ్చినది {formatINR(kpis.totalDisbursedPrincipal)} • బుక్ {formatINR(kpis.totalPortfolio)}
           </div>
         </div>
       </div>

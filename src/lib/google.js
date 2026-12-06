@@ -628,9 +628,9 @@ export async function addLedgerTransaction({ date, particulars, credit, debit })
 }
 
 /**
- * Reads Tab 3: 'పెట్టుబడులు (Investments)'
+ * Reads raw sections from Tab 3: 'పెట్టుబడులు (Investments)' without P&L synthesis
  */
-export async function getInvestmentsData() {
+export async function getInvestmentsSheetOnly() {
   const sheets = await getSheetsClient();
   const spreadsheetId = getSpreadsheetId();
   const sheetTitle = 'పెట్టుబడులు (Investments)';
@@ -664,7 +664,6 @@ export async function getInvestmentsData() {
     if (section === 'permanent') {
       if (r >= 1 && row[0] && row[1]) {
         if (row[0].includes('మొత్తం') || row[0].includes('Total')) {
-          // Total row of permanent investments
           continue;
         }
         permanentInvestments.push({
@@ -698,22 +697,32 @@ export async function getInvestmentsData() {
     }
   }
 
-  // Synthesize rich financial analytics
+  return { permanentInvestments, partnerSummary, safetyFundLog };
+}
+
+/**
+ * Reads Tab 3: 'పెట్టుబడులు (Investments)' with full financial & scheme analytics
+ */
+export async function getInvestmentsData() {
+  const invOnly = await getInvestmentsSheetOnly();
+
+  // Synthesize rich financial analytics using preloaded investments sheet
   let pnlData = null;
   try {
-    pnlData = await getPnLAndDashboardData();
+    pnlData = await getPnLAndDashboardData(invOnly);
   } catch (e) {
     console.warn('Could not fetch pnlData inside getInvestmentsData:', e.message);
   }
 
   return {
-    permanentInvestments,
-    partnerSummary,
-    safetyFundLog,
+    ...invOnly,
     financialMetrics: pnlData?.financialMetrics || null,
     partnerEquity: pnlData?.partnerEquity || [],
     weeklyTrends: pnlData?.weeklyTrends || [],
     kpis: pnlData?.kpis || null,
+    schemeBreakdown: pnlData?.schemeBreakdown || [],
+    closedDisbursementStats: pnlData?.closedDisbursementStats || null,
+    villages: pnlData?.villages || null,
   };
 }
 
@@ -764,7 +773,7 @@ export async function addInvestmentEntry({ date, partnerName, amount }) {
 /**
  * Reads Tab 5: 'లాభ-నష్టాలు (P&L Analytics)' and synthesizes complete dashboard data
  */
-export async function getPnLAndDashboardData() {
+export async function getPnLAndDashboardData(preloadedInvestments = null) {
   const sheets = await getSheetsClient();
   const spreadsheetId = getSpreadsheetId();
   const sheetTitle = 'లాభ-నష్టాలు (P&L Analytics)';
@@ -781,53 +790,148 @@ export async function getPnLAndDashboardData() {
     console.warn('Could not read P&L tab directly:', err.message);
   }
 
-  // Also fetch live data from both villages to have 100% verified live metrics
-  const [edurlanka, kothapalli, ledger] = await Promise.all([
+  // Also fetch live data from both villages, ledger, and investments to have 100% verified live metrics
+  const [edurlanka, kothapalli, ledger, investmentsSheet] = await Promise.all([
     getVillageData('ఎదుర్లంక (Edurlanka)'),
     getVillageData('కొత్తపల్లి (Kothapalli)'),
     getLedgerData(),
+    preloadedInvestments ? Promise.resolve(preloadedInvestments) : getInvestmentsSheetOnly().catch(() => null),
   ]);
+
+  // Build scheme -> disbursed principal map from P&L sheet Loan Unit Economics table + known defaults
+  const schemeDisbursedMap = {
+    25000: 19800,
+    21000: 14850,
+    18750: 14850,
+    14000: 9900,
+    12500: 9900,
+    6300: 5000,
+    6250: 5000,
+    5000: 4000,
+    2500: 2000,
+    1250: 1000,
+  };
+
+  let inUnitEconomics = false;
+  for (const row of pnlRows) {
+    const rowStr = (row || []).join(' ');
+    if (rowStr.includes('రుణాల వారీగా లాభ విశ్లేషణ') || rowStr.includes('Loan Unit Economics')) {
+      inUnitEconomics = true;
+      continue;
+    }
+    if (inUnitEconomics) {
+      if (rowStr.includes('గ్రామాల వారీగా') || rowStr.includes('Collection Progress')) {
+        break;
+      }
+      const faceVal = parseNumber(row?.[1]);
+      const disbVal = parseNumber(row?.[2]);
+      if (faceVal > 0 && disbVal > 0 && disbVal <= faceVal) {
+        schemeDisbursedMap[faceVal] = disbVal;
+      }
+    }
+  }
+
+  const resolveDisbursedForCustomer = (c) => {
+    if (schemeDisbursedMap[c.amount] !== undefined) {
+      return schemeDisbursedMap[c.amount];
+    }
+    // Check explicit principal in remarks (e.g. "అసలు ₹9,900" or "Disbursed ₹5,000")
+    const remarkMatch = String(c.remarks || '').match(/(?:అసలు|Disbursed)\s*₹?\s*([0-9,]+)/i);
+    if (remarkMatch) {
+      const parsed = parseNumber(remarkMatch[1]);
+      if (parsed > 0 && parsed <= c.amount) return parsed;
+    }
+    return Math.round(c.amount * 0.792);
+  };
 
   // Edurlanka stats
   const activeEdurlanka = edurlanka.customers.filter(c => !c.isStruckOut);
   const edurlankaPortfolio = activeEdurlanka.reduce((acc, c) => acc + c.amount, 0);
   const edurlankaCollected = activeEdurlanka.reduce((acc, c) => acc + c.totalPaid, 0);
   const edurlankaDues = activeEdurlanka.reduce((acc, c) => acc + c.remainingDue, 0);
+  const edurlankaDisbursed = activeEdurlanka.reduce((acc, c) => acc + resolveDisbursedForCustomer(c), 0);
 
   // Kothapalli stats
   const activeKothapalli = kothapalli.customers.filter(c => !c.isStruckOut);
   const kothapalliPortfolio = activeKothapalli.reduce((acc, c) => acc + c.amount, 0);
   const kothapalliCollected = activeKothapalli.reduce((acc, c) => acc + c.totalPaid, 0);
   const kothapalliDues = activeKothapalli.reduce((acc, c) => acc + c.remainingDue, 0);
+  const kothapalliDisbursed = activeKothapalli.reduce((acc, c) => acc + resolveDisbursedForCustomer(c), 0);
 
   const totalPortfolio = edurlankaPortfolio + kothapalliPortfolio;
   const totalCollected = edurlankaCollected + kothapalliCollected;
   const totalDues = edurlankaDues + kothapalliDues;
   const bagBalance = ledger.summary.closingBagBalance || 5500;
 
-  // Expected gross profit & principal disbursement calculation from loan schemes:
+  // Expected gross profit & principal disbursement calculation + scheme-wise breakdown
   let totalDisbursedPrincipal = 0;
   let expectedGrossProfit = 0;
+  const schemeMap = new Map();
 
-  [...activeEdurlanka, ...activeKothapalli].forEach(c => {
-    let disbursed = 0;
-    if (c.amount === 25000) disbursed = 19800;
-    else if (c.amount === 18750) disbursed = 14850;
-    else if (c.amount === 14000) disbursed = 9900;
-    else if (c.amount === 12500) disbursed = 9900;
-    else if (c.amount === 6300) disbursed = 5000;
-    else if (c.amount === 5000) disbursed = 4000;
-    else if (c.amount === 2500) disbursed = 2000;
-    else if (c.amount === 1250) disbursed = 1000;
-    else disbursed = Math.round(c.amount * 0.792);
-
+  const processActiveCustomer = (c, villageKey) => {
+    const disbursed = resolveDisbursedForCustomer(c);
+    const profit = Math.max(0, c.amount - disbursed);
     totalDisbursedPrincipal += disbursed;
-    expectedGrossProfit += (c.amount - disbursed);
-  });
+    expectedGrossProfit += profit;
 
-  const profitMarginPct = totalPortfolio > 0 ? Number(((expectedGrossProfit / totalPortfolio) * 100).toFixed(1)) : 20.8;
-  const principalRatio = totalPortfolio > 0 ? (totalDisbursedPrincipal / totalPortfolio) : 0.792;
-  const profitRatio = totalPortfolio > 0 ? (expectedGrossProfit / totalPortfolio) : 0.208;
+    const bucketKey = `${disbursed}_${c.amount}`;
+    if (!schemeMap.has(bucketKey)) {
+      schemeMap.set(bucketKey, {
+        faceValue: c.amount,
+        disbursedPerUnit: disbursed,
+        profitPerUnit: profit,
+        roiPct: disbursed > 0 ? Number(((profit / disbursed) * 100).toFixed(1)) : 0,
+        bookMarginPct: c.amount > 0 ? Number(((profit / c.amount) * 100).toFixed(1)) : 0,
+        count: 0,
+        edurlankaCount: 0,
+        kothapalliCount: 0,
+        totalDisbursed: 0,
+        totalFaceValue: 0,
+        totalProfit: 0,
+        totalCollected: 0,
+        totalDues: 0,
+      });
+    }
+    const bucket = schemeMap.get(bucketKey);
+    bucket.count += 1;
+    if (villageKey === 'edurlanka') bucket.edurlankaCount += 1;
+    else bucket.kothapalliCount += 1;
+    bucket.totalDisbursed += disbursed;
+    bucket.totalFaceValue += c.amount;
+    bucket.totalProfit += profit;
+    bucket.totalCollected += c.totalPaid;
+    bucket.totalDues += c.remainingDue;
+  };
+
+  activeEdurlanka.forEach(c => processActiveCustomer(c, 'edurlanka'));
+  activeKothapalli.forEach(c => processActiveCustomer(c, 'kothapalli'));
+
+  const schemeBreakdown = Array.from(schemeMap.values()).sort((a, b) => b.faceValue - a.faceValue);
+
+  // Also summarize struck-out / closed historical accounts for complete cash audit clarity
+  const struckCustomers = [
+    ...edurlanka.customers.filter(c => c.isStruckOut).map(c => ({ ...c, village: 'ఎదుర్లంక' })),
+    ...kothapalli.customers.filter(c => c.isStruckOut).map(c => ({ ...c, village: 'కొత్తపల్లి' })),
+  ];
+  const closedDisbursementStats = {
+    count: struckCustomers.length,
+    totalDisbursed: struckCustomers.reduce((acc, c) => acc + resolveDisbursedForCustomer(c), 0),
+    totalFaceValue: struckCustomers.reduce((acc, c) => acc + c.amount, 0),
+    totalCollected: struckCustomers.reduce((acc, c) => acc + c.totalPaid, 0),
+    items: struckCustomers.map(c => ({
+      nameTe: c.nameTe,
+      village: c.village,
+      faceValue: c.amount,
+      disbursed: resolveDisbursedForCustomer(c),
+      collected: c.totalPaid,
+      remarks: c.remarks,
+    })),
+  };
+
+  const profitMarginPct = totalPortfolio > 0 ? Number(((expectedGrossProfit / totalPortfolio) * 100).toFixed(1)) : 21.3;
+  const roiPct = totalDisbursedPrincipal > 0 ? Number(((expectedGrossProfit / totalDisbursedPrincipal) * 100).toFixed(1)) : 27.1;
+  const principalRatio = totalPortfolio > 0 ? (totalDisbursedPrincipal / totalPortfolio) : 0.787;
+  const profitRatio = totalPortfolio > 0 ? (expectedGrossProfit / totalPortfolio) : 0.213;
 
   // Realized amounts (Already collected so far)
   const realizedPrincipal = Math.round(totalCollected * principalRatio);
@@ -837,40 +941,53 @@ export async function getPnLAndDashboardData() {
   const pendingPrincipal = Math.round(totalDues * principalRatio);
   const pendingProfit = Math.round(totalDues * profitRatio);
 
-  // Partner equity & profit distribution
-  const sattibabuInvested = 400000;
-  const prudhviInvested = 250000;
-  const totalCapital = sattibabuInvested + prudhviInvested;
-  const sattibabuSharePct = (sattibabuInvested / totalCapital) * 100;
-  const prudhviSharePct = (prudhviInvested / totalCapital) * 100;
+  // Partner equity & profit distribution dynamically from Investments sheet
+  let rawPartners = [];
+  if (investmentsSheet?.partnerSummary && investmentsSheet.partnerSummary.length > 0) {
+    rawPartners = investmentsSheet.partnerSummary.map(p => ({
+      name: p.partnerName,
+      invested: p.totalInvestment,
+    }));
+  } else if (investmentsSheet?.permanentInvestments && investmentsSheet.permanentInvestments.length > 0) {
+    const byPartner = new Map();
+    investmentsSheet.permanentInvestments.forEach(item => {
+      byPartner.set(item.partnerName, (byPartner.get(item.partnerName) || 0) + item.amount);
+    });
+    rawPartners = Array.from(byPartner.entries()).map(([name, invested]) => ({ name, invested }));
+  }
 
-  const sattibabuRealizedProfit = Math.round(realizedProfit * (sattibabuSharePct / 100));
-  const prudhviRealizedProfit = Math.round(realizedProfit * (prudhviSharePct / 100));
-  const sattibabuExpectedProfit = Math.round(expectedGrossProfit * (sattibabuSharePct / 100));
-  const prudhviExpectedProfit = Math.round(expectedGrossProfit * (prudhviSharePct / 100));
+  if (rawPartners.length === 0) {
+    rawPartners = [
+      { name: 'సత్తిబాబు (Sattibabu)', invested: 500000 },
+      { name: 'పృధ్వి (Prudhvi)', invested: 250000 },
+    ];
+  }
 
-  const partnerEquity = [
-    {
-      name: 'సత్తిబాబు (Sattibabu)',
-      invested: sattibabuInvested,
-      sharePct: sattibabuSharePct.toFixed(2) + '%',
-      shareRatio: sattibabuSharePct / 100,
-      realizedProfitShare: sattibabuRealizedProfit,
-      expectedProfitShare: sattibabuExpectedProfit,
-      totalRealizedValue: sattibabuInvested + sattibabuRealizedProfit,
-      totalValue: sattibabuInvested + sattibabuExpectedProfit,
-    },
-    {
-      name: 'పృధ్వి (Prudhvi)',
-      invested: prudhviInvested,
-      sharePct: prudhviSharePct.toFixed(2) + '%',
-      shareRatio: prudhviSharePct / 100,
-      realizedProfitShare: prudhviRealizedProfit,
-      expectedProfitShare: prudhviExpectedProfit,
-      totalRealizedValue: prudhviInvested + prudhviRealizedProfit,
-      totalValue: prudhviInvested + prudhviExpectedProfit,
-    },
-  ];
+  // Sort partners by invested amount descending (Sattibabu first)
+  rawPartners.sort((a, b) => b.invested - a.invested);
+
+  const totalCapital = rawPartners.reduce((acc, p) => acc + p.invested, 0);
+  const sattibabuEntry = rawPartners.find(p => p.name.includes('సత్తిబాబు') || p.name.toLowerCase().includes('sattibabu'));
+  const prudhviEntry = rawPartners.find(p => p.name.includes('పృధ్వి') || p.name.toLowerCase().includes('prudhvi'));
+  const sattibabuInvested = sattibabuEntry ? sattibabuEntry.invested : 0;
+  const prudhviInvested = prudhviEntry ? prudhviEntry.invested : 0;
+
+  const partnerEquity = rawPartners.map(p => {
+    const shareRatio = totalCapital > 0 ? p.invested / totalCapital : 0;
+    const sharePctNum = shareRatio * 100;
+    const realizedProfitShare = Math.round(realizedProfit * shareRatio);
+    const expectedProfitShare = Math.round(expectedGrossProfit * shareRatio);
+    return {
+      name: p.name,
+      invested: p.invested,
+      sharePct: sharePctNum.toFixed(2) + '%',
+      shareRatio,
+      realizedProfitShare,
+      expectedProfitShare,
+      totalRealizedValue: p.invested + realizedProfitShare,
+      totalValue: p.invested + expectedProfitShare,
+    };
+  });
 
   const financialMetrics = {
     totalCapital,
@@ -878,8 +995,12 @@ export async function getPnLAndDashboardData() {
     prudhviInvested,
     totalPortfolio,
     totalDisbursedPrincipal,
+    edurlankaDisbursed,
+    kothapalliDisbursed,
     expectedGrossProfit,
     profitMarginPct,
+    roiPct,
+    principalPct: Number((principalRatio * 100).toFixed(1)),
     totalCollected,
     realizedPrincipal,
     realizedProfit,
@@ -887,7 +1008,9 @@ export async function getPnLAndDashboardData() {
     pendingPrincipal,
     pendingProfit,
     bagBalance,
+    activeBorrowersCount: activeEdurlanka.length + activeKothapalli.length,
     deployedPercentage: totalCapital > 0 ? Math.round((totalDisbursedPrincipal / totalCapital) * 100) : 0,
+    reinvestedFromCollections: Math.max(0, totalDisbursedPrincipal - totalCapital),
     recoveryPercentage: totalPortfolio > 0 ? Number(((totalCollected / totalPortfolio) * 100).toFixed(1)) : 0,
     unallocatedCapital: Math.max(0, totalCapital - totalDisbursedPrincipal),
     totalRotationVolume: totalPortfolio + totalCollected,
@@ -943,6 +1066,7 @@ export async function getPnLAndDashboardData() {
       totalDisbursedPrincipal,
       expectedGrossProfit,
       profitMarginPct,
+      roiPct,
       realizedPrincipal,
       realizedProfit,
       pendingPrincipal,
@@ -951,10 +1075,13 @@ export async function getPnLAndDashboardData() {
       activeBorrowersCount: activeEdurlanka.length + activeKothapalli.length,
     },
     financialMetrics,
+    schemeBreakdown,
+    closedDisbursementStats,
     villages: {
       edurlanka: {
         title: 'ఎదుర్లంక (Edurlanka)',
         count: activeEdurlanka.length,
+        disbursed: edurlankaDisbursed,
         portfolio: edurlankaPortfolio,
         collected: edurlankaCollected,
         dues: edurlankaDues,
@@ -963,6 +1090,7 @@ export async function getPnLAndDashboardData() {
       kothapalli: {
         title: 'కొత్తపల్లి (Kothapalli)',
         count: activeKothapalli.length,
+        disbursed: kothapalliDisbursed,
         portfolio: kothapalliPortfolio,
         collected: kothapalliCollected,
         dues: kothapalliDues,

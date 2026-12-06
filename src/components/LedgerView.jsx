@@ -3,8 +3,9 @@
 import React from 'react';
 import { BookOpen, Plus, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { formatINR } from '@/lib/utils';
+import DisbursementBreakdownCard from './DisbursementBreakdownCard';
 
-export default function LedgerView({ ledgerData, onOpenAddLedger }) {
+export default function LedgerView({ ledgerData, disbursementData, onOpenAddLedger }) {
   if (!ledgerData) return null;
 
   const { summary, transactions = [] } = ledgerData;
@@ -115,6 +116,18 @@ export default function LedgerView({ ledgerData, onOpenAddLedger }) {
           </div>
         )}
       </div>
+
+      {/* Actual Cash Disbursed vs Book Value Breakdown */}
+      {disbursementData?.schemeBreakdown?.length > 0 && (
+        <DisbursementBreakdownCard
+          schemeBreakdown={disbursementData.schemeBreakdown}
+          financialMetrics={disbursementData.financialMetrics}
+          closedDisbursementStats={disbursementData.closedDisbursementStats}
+          villages={disbursementData.villages}
+          defaultExpanded={true}
+          compactHeader={true}
+        />
+      )}
 
       {/* Transactions List */}
       <div className="bg-white dark:bg-[#0D1527] rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-sm dark:shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden transition-colors">

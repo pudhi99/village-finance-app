@@ -21,6 +21,7 @@ import {
   Info,
 } from 'lucide-react';
 import { formatINR } from '@/lib/utils';
+import DisbursementBreakdownCard from './DisbursementBreakdownCard';
 
 export default function InvestmentsView({ investmentsData, onOpenAddInvestment }) {
   const [activeChartTab, setActiveChartTab] = useState('capital'); // 'capital' | 'profit_split' | 'weekly'
@@ -36,50 +37,66 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
     partnerEquity = [],
     weeklyTrends = [],
     kpis,
+    schemeBreakdown = [],
+    closedDisbursementStats = null,
+    villages = null,
   } = investmentsData;
 
   // Fallback calculations if financialMetrics is null
   const totalCapitalFromLog = permanentInvestments.reduce((acc, item) => acc + item.amount, 0);
-  const totalCapital = financialMetrics?.totalCapital || totalCapitalFromLog || 650000;
+  const totalCapital = financialMetrics?.totalCapital || totalCapitalFromLog || 750000;
 
-  const totalPortfolio = financialMetrics?.totalPortfolio || kpis?.totalPortfolio || 391300;
-  const totalDisbursed = financialMetrics?.totalDisbursedPrincipal || Math.round(totalPortfolio * 0.792);
+  const totalPortfolio = financialMetrics?.totalPortfolio || kpis?.totalPortfolio || 0;
+  const totalDisbursed = financialMetrics?.totalDisbursedPrincipal || Math.round(totalPortfolio * 0.787);
   const expectedProfit = financialMetrics?.expectedGrossProfit || kpis?.expectedGrossProfit || (totalPortfolio - totalDisbursed);
-  const profitMarginPct = financialMetrics?.profitMarginPct || 20.8;
+  const profitMarginPct = financialMetrics?.profitMarginPct ?? (totalPortfolio > 0 ? Number(((expectedProfit / totalPortfolio) * 100).toFixed(1)) : 21.3);
+  const principalPct = financialMetrics?.principalPct ?? Number((100 - profitMarginPct).toFixed(1));
+  const roiPct = financialMetrics?.roiPct ?? (totalDisbursed > 0 ? Number(((expectedProfit / totalDisbursed) * 100).toFixed(1)) : 27.1);
+  const activeBorrowersCount = financialMetrics?.activeBorrowersCount || kpis?.activeBorrowersCount || 0;
+  const reinvestedFromCollections = financialMetrics?.reinvestedFromCollections ?? Math.max(0, totalDisbursed - totalCapital);
 
   const totalCollected = financialMetrics?.totalCollected || kpis?.totalCollected || 0;
-  const realizedPrincipal = financialMetrics?.realizedPrincipal || Math.round(totalCollected * 0.792);
-  const realizedProfit = financialMetrics?.realizedProfit || Math.round(totalCollected * 0.208);
+  const realizedPrincipal = financialMetrics?.realizedPrincipal || Math.round(totalCollected * (principalPct / 100));
+  const realizedProfit = financialMetrics?.realizedProfit || Math.round(totalCollected * (profitMarginPct / 100));
 
   const totalDues = financialMetrics?.totalDues || kpis?.totalDues || 0;
-  const pendingPrincipal = financialMetrics?.pendingPrincipal || Math.round(totalDues * 0.792);
-  const pendingProfit = financialMetrics?.pendingProfit || Math.round(totalDues * 0.208);
+  const pendingPrincipal = financialMetrics?.pendingPrincipal || Math.round(totalDues * (principalPct / 100));
+  const pendingProfit = financialMetrics?.pendingProfit || Math.round(totalDues * (profitMarginPct / 100));
 
-  const bagBalance = financialMetrics?.bagBalance || kpis?.bagBalance || 5500;
+  const bagBalance = financialMetrics?.bagBalance || kpis?.bagBalance || 0;
   const recoveryPct = totalPortfolio > 0 ? ((totalCollected / totalPortfolio) * 100).toFixed(1) : '0.0';
-  const deployedPct = totalCapital > 0 ? Math.min(100, Math.round((totalDisbursed / totalCapital) * 100)) : 48;
+  const deployedPct = totalCapital > 0 ? Math.round((totalDisbursed / totalCapital) * 100) : 0;
+
+  // Dynamic SVG Donut math (circumference for r=38 is 2 * PI * 38 = 238.76)
+  const donutCircumference = 238.76;
+  const profitStrokeDashoffset = (donutCircumference * (1 - profitMarginPct / 100)).toFixed(1);
 
   // Partners equity fallback
   const partners = partnerEquity.length > 0 ? partnerEquity : [
     {
       name: 'సత్తిబాబు (Sattibabu)',
-      invested: 400000,
-      sharePct: '61.54%',
-      shareRatio: 0.6154,
-      realizedProfitShare: Math.round(realizedProfit * 0.6154),
-      expectedProfitShare: Math.round(expectedProfit * 0.6154),
-      totalValue: 400000 + Math.round(expectedProfit * 0.6154),
+      invested: 500000,
+      sharePct: '66.67%',
+      shareRatio: 0.6667,
+      realizedProfitShare: Math.round(realizedProfit * 0.6667),
+      expectedProfitShare: Math.round(expectedProfit * 0.6667),
+      totalValue: 500000 + Math.round(expectedProfit * 0.6667),
     },
     {
       name: 'పృధ్వి (Prudhvi)',
       invested: 250000,
-      sharePct: '38.46%',
-      shareRatio: 0.3846,
-      realizedProfitShare: Math.round(realizedProfit * 0.3846),
-      expectedProfitShare: Math.round(expectedProfit * 0.3846),
-      totalValue: 250000 + Math.round(expectedProfit * 0.3846),
+      sharePct: '33.33%',
+      shareRatio: 0.3333,
+      realizedProfitShare: Math.round(realizedProfit * 0.3333),
+      expectedProfitShare: Math.round(expectedProfit * 0.3333),
+      totalValue: 250000 + Math.round(expectedProfit * 0.3333),
     },
   ];
+
+  const partnerShareSummaryText = partners
+    .map((p) => `${p.name.split(' ')[0]}: ${parseFloat(p.sharePct).toFixed(1)}%`)
+    .join(' • ');
+  const partnerRatioText = partners.map((p) => p.sharePct).join(' : ');
 
   return (
     <div className="space-y-4 sm:space-y-5 pb-24 pt-1 animate-fadeIn">
@@ -119,7 +136,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                   <span>⭐ ఆప్షన్ B: 6 నెలలకోసారి (25 వారాల సైకిల్ ముగిసాక) - రికమండెడ్!</span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  25 వారాల రౌండ్ పూర్తయ్యేసరికి ప్రతి ఖాతా లెక్క తేలిపోతుంది. అసలు పెట్టుబడి (₹6,50,000) సురక్షితంగా వెనక్కి వస్తుంది.
+                  25 వారాల రౌండ్ పూర్తయ్యేసరికి ప్రతి ఖాతా లెక్క తేలిపోతుంది. అసలు పెట్టుబడి ({formatINR(totalCapital)}) సురక్షితంగా వెనక్కి వస్తుంది.
                   మొండి బాకీలు పోగా మిగిలిన <strong>నికర లాభం (Net Profit)</strong> నూటికి నూరు శాతం ఖచ్చితంగా చేతికి వస్తుంది.
                   ఈ 6 నెలల పాటు వసూలైన డబ్బు మార్కెట్లో రొటేట్ అవ్వడం వల్ల క్యాపిటల్ వేగంగా పెరిగి లాభాలు గరిష్టమవుతాయి.
                 </p>
@@ -135,7 +152,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                   <br />
                   2. అత్యవసర ఖర్చుల కోసం భాగస్వాములు అవసరమైతే చిన్న మొత్తాన్ని &apos;డ్రాయింగ్స్&apos; గా లెడ్జర్‌లో నమోదు చేసుకుని తీసుకోండి.
                   <br />
-                  3. 25 వారాల సైకిల్ ముగిసిన వెంటనే పూర్తి ఆడిట్ చేసి, అసలు మూలధనాన్ని పక్కన పెట్టి, మిగిలిన నికర లాభాన్ని <strong>61.54% : 38.46%</strong> నిష్పత్తిలో ఒకేసారి డివిడెండ్‌గా పంచుకోండి!
+                  3. 25 వారాల సైకిల్ ముగిసిన వెంటనే పూర్తి ఆడిట్ చేసి, అసలు మూలధనాన్ని పక్కన పెట్టి, మిగిలిన నికర లాభాన్ని <strong>{partnerRatioText}</strong> నిష్పత్తిలో ఒకేసారి డివిడెండ్‌గా పంచుకోండి!
                 </p>
               </div>
             </div>
@@ -204,31 +221,33 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
             {formatINR(totalCapital)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold flex items-center space-x-1">
-            <span>సత్తిబాబు: 61.5% • పృధ్వి: 38.5%</span>
+            <span>{partnerShareSummaryText}</span>
           </div>
           <div className="mt-2 text-[10px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 p-1 rounded border border-teal-200 dark:border-teal-500/25">
-            మార్కెట్లో అసలు: {formatINR(totalDisbursed)} ({deployedPct}%)
+            {reinvestedFromCollections > 0
+              ? `రొటేషన్ +${formatINR(reinvestedFromCollections)} (వసూళ్ల రీ-ఇన్వెస్ట్)`
+              : `మార్కెట్లో అసలు: ${formatINR(totalDisbursed)} (${deployedPct}%)`}
           </div>
         </div>
 
-        {/* Card 2: Market Portfolio & Profit Margin */}
+        {/* Card 2: Actual Cash Disbursed vs Book Portfolio */}
         <div className="bg-white dark:bg-[#0D1527] p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-sm relative overflow-hidden transition-all hover:border-emerald-500/40">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              మార్కెట్ లోన్స్ <span className="text-[10px] opacity-75">(Total Portfolio)</span>
+              కస్టమర్లకు ఇచ్చిన అసలు <span className="text-[10px] opacity-75">({activeBorrowersCount} మంది)</span>
             </span>
             <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-lg sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 tracking-tight">
-            {formatINR(totalPortfolio)}
+            {formatINR(totalDisbursed)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold">
-            అంచనా స్థూల లాభం: <strong className="text-emerald-700 dark:text-emerald-300">{formatINR(expectedProfit)}</strong>
+            బుక్ లో రాసింది: <strong className="text-slate-800 dark:text-slate-200">{formatINR(totalPortfolio)}</strong>
           </div>
           <div className="mt-2 text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 p-1 rounded border border-emerald-200 dark:border-emerald-500/25">
-            లాభం మార్జిన్: {profitMarginPct}% (సగటున)
+            వచ్చే లాభం: +{formatINR(expectedProfit)} (+{roiPct}% ROI)
           </div>
         </div>
 
@@ -275,6 +294,15 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
           </div>
         </div>
       </div>
+
+      {/* Scheme-wise Actual Cash Disbursed vs Book Value Breakdown */}
+      <DisbursementBreakdownCard
+        schemeBreakdown={schemeBreakdown}
+        financialMetrics={financialMetrics}
+        closedDisbursementStats={closedDisbursementStats}
+        villages={villages}
+        defaultExpanded={true}
+      />
 
       {/* Visual Analytics & Business Charts Section */}
       <div className="bg-white dark:bg-[#0D1527] p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-sm space-y-4">
@@ -351,7 +379,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                     strokeDashoffset="0"
                     className="transition-all duration-1000"
                   />
-                  {/* Profit Circle (20.8%) */}
+                  {/* Profit Circle (Dynamic %) */}
                   <circle
                     cx="50"
                     cy="50"
@@ -360,7 +388,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                     stroke="#F59E0B"
                     strokeWidth="14"
                     strokeDasharray="238.76"
-                    strokeDashoffset="189.1"
+                    strokeDashoffset={profitStrokeDashoffset}
                     className="transition-all duration-1000"
                   />
                 </svg>
@@ -370,7 +398,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                   <span className="text-xl font-black text-amber-700 dark:text-amber-400 leading-tight">
                     {profitMarginPct}%
                   </span>
-                  <span className="text-[9px] text-slate-400 font-semibold">మార్జిన్</span>
+                  <span className="text-[9px] text-slate-400 font-semibold">+{roiPct}% ROI</span>
                 </div>
               </div>
 
@@ -378,11 +406,11 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
               <div className="flex items-center space-x-4 mt-3 text-xs font-bold">
                 <span className="flex items-center space-x-1.5">
                   <span className="w-3 h-3 rounded-full bg-teal-600" />
-                  <span className="text-slate-700 dark:text-slate-300">అసలు (79.2%)</span>
+                  <span className="text-slate-700 dark:text-slate-300">అసలు ({principalPct}%)</span>
                 </span>
                 <span className="flex items-center space-x-1.5">
                   <span className="w-3 h-3 rounded-full bg-amber-500" />
-                  <span className="text-slate-700 dark:text-slate-300">లాభం (20.8%)</span>
+                  <span className="text-slate-700 dark:text-slate-300">లాభం ({profitMarginPct}%)</span>
                 </span>
               </div>
             </div>
@@ -401,12 +429,12 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                 </div>
                 <div className="w-full h-3 bg-slate-100 dark:bg-[#131C30] rounded-full overflow-hidden flex border border-slate-200 dark:border-white/[0.06]">
                   <div
-                    style={{ width: `${Math.min(100, Math.round((realizedPrincipal / totalDisbursed) * 100))}%` }}
+                    style={{ width: `${Math.min(100, Math.round((realizedPrincipal / (totalDisbursed || 1)) * 100))}%` }}
                     className="bg-teal-600 h-full rounded-l-full shadow-sm"
                     title={`వసూలైన అసలు: ${formatINR(realizedPrincipal)}`}
                   />
                   <div
-                    style={{ width: `${Math.max(0, 100 - Math.round((realizedPrincipal / totalDisbursed) * 100))}%` }}
+                    style={{ width: `${Math.max(0, 100 - Math.round((realizedPrincipal / (totalDisbursed || 1)) * 100))}%` }}
                     className="bg-slate-300 dark:bg-slate-700 h-full"
                     title={`రావలసిన అసలు: ${formatINR(pendingPrincipal)}`}
                   />
@@ -425,12 +453,12 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                 </div>
                 <div className="w-full h-3 bg-slate-100 dark:bg-[#131C30] rounded-full overflow-hidden flex border border-slate-200 dark:border-white/[0.06]">
                   <div
-                    style={{ width: `${Math.min(100, Math.round((realizedProfit / expectedProfit) * 100))}%` }}
+                    style={{ width: `${Math.min(100, Math.round((realizedProfit / (expectedProfit || 1)) * 100))}%` }}
                     className="bg-amber-500 h-full rounded-l-full shadow-sm"
                     title={`ఆర్జించిన లాభం: ${formatINR(realizedProfit)}`}
                   />
                   <div
-                    style={{ width: `${Math.max(0, 100 - Math.round((realizedProfit / expectedProfit) * 100))}%` }}
+                    style={{ width: `${Math.max(0, 100 - Math.round((realizedProfit / (expectedProfit || 1)) * 100))}%` }}
                     className="bg-slate-300 dark:bg-slate-700 h-full"
                     title={`రాబోయే లాభం: ${formatINR(pendingProfit)}`}
                   />
@@ -447,7 +475,7 @@ export default function InvestmentsView({ investmentsData, onOpenAddInvestment }
                 <div>
                   <span className="font-bold text-teal-900 dark:text-teal-200">మూలధన రొటేషన్ (Capital Rotation):</span>
                   <p className="text-[11px] text-teal-800 dark:text-teal-300 mt-0.5">
-                    వసూలైన ప్రతి రూపాయి తిరిగి కొత్త ఖాతాలకు రొటేట్ అవ్వడం వల్ల, ప్రారంభ మూలధనం (₹6.5L) నుండి ఇప్పటికే ₹{Math.round(totalCollected / 1000)}k రికవర్ అయ్యి బ్యాగ్‌లో మరియు మార్కెట్లో నిరంతరం తిరుగుతోంది.
+                    వసూలైన ప్రతి రూపాయి తిరిగి కొత్త ఖాతాలకు రొటేట్ అవ్వడం వల్ల, ప్రారంభ మూలధనం ({formatINR(totalCapital)}) నుండి ఇప్పటికే {formatINR(totalCollected)} రికవర్ అయ్యి బ్యాగ్‌లో మరియు మార్కెట్లో నిరంతరం తిరుగుతోంది.
                   </p>
                 </div>
               </div>

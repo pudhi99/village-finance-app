@@ -9,6 +9,15 @@ export const LOAN_SCHEMES = [
     label: '₹25,000 (ఇచ్చేది ₹19,800 | వారం ₹1,000)',
   },
   {
+    faceValue: 21000,
+    disbursed: 14850,
+    installment: 1750,
+    period: 'Monthly (12 నెలలు)',
+    type: 'monthly',
+    months: 12,
+    label: '₹21,000 (ఇచ్చేది ₹14,850 | నెల స్కీమ్)',
+  },
+  {
     faceValue: 18750,
     disbursed: 14850,
     installment: 750,
@@ -43,6 +52,15 @@ export const LOAN_SCHEMES = [
     type: 'weekly',
     weeks: 25,
     label: '₹6,300 (ఇచ్చేది ₹5,000 | వారం ₹250)',
+  },
+  {
+    faceValue: 6250,
+    disbursed: 5000,
+    installment: 250,
+    period: 'Weekly (25 వారాలు)',
+    type: 'weekly',
+    weeks: 25,
+    label: '₹6,250 (ఇచ్చేది ₹5,000 | వారం ₹250)',
   },
   {
     faceValue: 5000,
