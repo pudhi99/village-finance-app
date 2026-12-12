@@ -28,6 +28,7 @@ import {
   isWeekApplicableForCustomer,
   getMonthlyDueSaturday,
   getMonthlyCustomerStatus,
+  getCustomerRiskStatus,
 } from '@/lib/utils';
 import { getSchemeByFaceValue } from '@/lib/schemes';
 
@@ -65,12 +66,13 @@ export default function VillageView({
     const collected = active.reduce((acc, c) => acc + c.totalPaid, 0);
     const dues = active.reduce((acc, c) => acc + c.remainingDue, 0);
     const reminderCount = active.filter((c) => c.hasPhoneReminder).length;
+    const dangerCount = active.filter((c) => getCustomerRiskStatus(c).isDanger).length;
     const rate = portfolio > 0 ? ((collected / portfolio) * 100).toFixed(1) : 0;
 
     // Monthly borrowers due this Saturday
     const monthlyDueCount = active.filter((c) => {
       if (!c.isMonthly || c.remainingDue <= 0) return false;
-      const st = getMonthlyCustomerStatus(c, 20261121);
+      const st = getMonthlyCustomerStatus(c);
       return st && st.isDueThisSaturday;
     }).length;
 
@@ -81,6 +83,7 @@ export default function VillageView({
       collected,
       dues,
       reminderCount,
+      dangerCount,
       monthlyDueCount,
       rate,
     };
@@ -113,11 +116,12 @@ export default function VillageView({
       }
 
       // 3. Filter by type
+      if (filterType === 'danger' && !getCustomerRiskStatus(c).isDanger) return false;
       if (filterType === 'weekly' && c.isMonthly) return false;
       if (filterType === 'monthly' && !c.isMonthly) return false;
       if (filterType === 'monthly_due') {
         if (!c.isMonthly || c.remainingDue <= 0) return false;
-        const st = getMonthlyCustomerStatus(c, 20261121);
+        const st = getMonthlyCustomerStatus(c);
         if (!st || !st.isDueThisSaturday) return false;
       }
       if (filterType === 'reminder' && !c.hasPhoneReminder) return false;
@@ -253,6 +257,19 @@ export default function VillageView({
           >
             యాక్టివ్ ఖాతాలు ({stats.count})
           </button>
+          {stats.dangerCount > 0 && (
+            <button
+              onClick={() => setFilterType(filterType === 'danger' ? 'all' : 'danger')}
+              className={`px-3 py-1.5 rounded-xl font-black whitespace-nowrap transition-all border flex items-center space-x-1 ${
+                filterType === 'danger'
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-md shadow-rose-950/25'
+                  : 'bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/50 hover:bg-rose-100 dark:hover:bg-rose-500/30 shadow-[0_0_12px_rgba(244,63,94,0.2)]'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>డేంజర్ / బకాయిలు ({stats.dangerCount})</span>
+            </button>
+          )}
           <button
             onClick={() => setFilterType('weekly')}
             className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all border ${
@@ -376,7 +393,8 @@ export default function VillageView({
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {filteredCustomers.map((cust) => {
                   const isMonthly = cust.isMonthly;
-                  const monthlyStatus = isMonthly ? getMonthlyCustomerStatus(cust, 20261121) : null;
+                  const monthlyStatus = isMonthly ? getMonthlyCustomerStatus(cust) : null;
+                  const risk = getCustomerRiskStatus(cust);
                   const applicableWeeklyPayments = (cust.weeklyPayments || []).filter((p) =>
                     isWeekApplicableForCustomer(p.weekHeader, cust.date, p.amount > 0)
                   );
@@ -385,8 +403,12 @@ export default function VillageView({
                   return (
                     <tr
                       key={cust.rowIndex}
-                      className={`hover:bg-slate-50/80 dark:hover:bg-[#131C30]/60 transition-colors ${
-                        cust.isStruckOut ? 'opacity-50 line-through bg-slate-50/40 dark:bg-black/20' : ''
+                      className={`transition-colors ${
+                        cust.isStruckOut
+                          ? 'opacity-50 line-through bg-slate-50/40 dark:bg-black/20'
+                          : risk.isDanger
+                          ? 'bg-rose-50/90 dark:bg-rose-950/35 hover:bg-rose-100/80 dark:hover:bg-rose-950/50 border-l-4 border-l-rose-500'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-[#131C30]/60'
                       }`}
                     >
                       {/* S.No */}
@@ -404,7 +426,13 @@ export default function VillageView({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center space-x-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {risk.isDanger && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-black text-[10px] inline-flex items-center space-x-1 shadow-sm">
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              <span>{risk.badgeTe}</span>
+                            </span>
+                          )}
                           {cust.colony && (
                             <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#131C30] text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-white/[0.06]">
                               {cust.colony}
@@ -599,6 +627,7 @@ export default function VillageView({
         ) : (
           filteredCustomers.map((cust) => {
             const scheme = getSchemeByFaceValue(cust.amount);
+            const risk = getCustomerRiskStatus(cust);
 
             // Monthly installments calculation
             const monthlyPaidPayments = cust.isMonthly
@@ -610,10 +639,12 @@ export default function VillageView({
             return (
               <div
                 key={cust.rowIndex}
-                className={`bg-white dark:bg-[#0D1527] rounded-2xl border transition-all overflow-hidden ${
+                className={`rounded-2xl border transition-all overflow-hidden ${
                   cust.isStruckOut
                     ? 'border-slate-200 dark:border-white/[0.05] bg-slate-50/70 dark:bg-[#090E1A] opacity-60'
-                    : 'border-slate-200 dark:border-white/[0.08] shadow-sm hover:border-emerald-500/50 dark:hover:border-emerald-500/50 hover:shadow-lg dark:hover:shadow-[0_8px_30px_rgba(0,0,0,0.65)]'
+                    : risk.isDanger
+                    ? 'bg-rose-50/90 dark:bg-[#230B14] border-rose-400 dark:border-rose-500/65 shadow-md shadow-rose-950/15 dark:shadow-[0_4px_24px_rgba(244,63,94,0.22)] hover:border-rose-500'
+                    : 'bg-white dark:bg-[#0D1527] border-slate-200 dark:border-white/[0.08] shadow-sm hover:border-emerald-500/50 dark:hover:border-emerald-500/50 hover:shadow-lg dark:hover:shadow-[0_8px_30px_rgba(0,0,0,0.65)]'
                 }`}
               >
                 {/* Card Top Row: S.No, Name, Badges */}
@@ -625,6 +656,8 @@ export default function VillageView({
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shrink-0 ${
                           cust.isStruckOut
                             ? 'bg-slate-200 dark:bg-[#131C30] text-slate-600 dark:text-slate-400'
+                            : risk.isDanger
+                            ? 'bg-gradient-to-br from-rose-600 to-red-600 text-white shadow-md shadow-rose-600/35'
                             : 'bg-gradient-to-br from-teal-600 to-emerald-600 text-white shadow-md shadow-emerald-600/30'
                         }`}
                       >
@@ -649,6 +682,12 @@ export default function VillageView({
 
                         {/* Badges row */}
                         <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                          {risk.isDanger && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-600 text-white border border-rose-500 flex items-center space-x-1 shadow-sm">
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>{risk.badgeTe}</span>
+                            </span>
+                          )}
                           {cust.colony && (
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-[#131C30] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/[0.08]">
                               {cust.colony} కాలనీ
@@ -656,7 +695,7 @@ export default function VillageView({
                           )}
                           {cust.isMonthly ? (
                             (() => {
-                              const st = getMonthlyCustomerStatus(cust, 20261121);
+                              const st = getMonthlyCustomerStatus(cust);
                               return (
                                 <span
                                   className={`px-2 py-0.5 rounded-md text-[10px] font-bold border flex items-center space-x-1 ${
@@ -719,6 +758,14 @@ export default function VillageView({
                     )}
                   </div>
 
+                  {/* High-Risk Danger Alert Reason Strip */}
+                  {risk.isDanger && (
+                    <div className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-rose-100/90 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/40 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center space-x-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                      <span>{risk.detailTe}</span>
+                    </div>
+                  )}
+
                   {/* Financial Stats Grid */}
                   <div className="grid grid-cols-3 gap-2 mt-3.5 p-2.5 bg-slate-50/80 dark:bg-[#131C30]/80 rounded-xl border border-slate-200/80 dark:border-white/[0.06] text-center">
                     <div>
@@ -749,7 +796,7 @@ export default function VillageView({
                   {cust.isMonthly ? (
                     /* MONTHLY SCHEME BOXES (With Exact Saturday Dates & Due Status) */
                     (() => {
-                      const status = getMonthlyCustomerStatus(cust, 20261121);
+                      const status = getMonthlyCustomerStatus(cust);
 
                       return (
                         <div className="mt-3 p-3 bg-purple-50/40 dark:bg-[#16122C]/70 rounded-2xl border border-purple-100 dark:border-purple-500/25 space-y-2.5">
@@ -962,7 +1009,13 @@ export default function VillageView({
                 </div>
 
                 {/* Card Actions Footer */}
-                <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#0A0F1D]/80 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2 transition-colors">
+                <div
+                  className={`px-4 py-2.5 border-t flex items-center justify-between gap-2 transition-colors ${
+                    risk.isDanger
+                      ? 'bg-rose-100/70 dark:bg-[#19070E]/90 border-rose-200 dark:border-rose-500/30'
+                      : 'bg-slate-50 dark:bg-[#0A0F1D]/80 border-slate-100 dark:border-white/[0.06]'
+                  }`}
+                >
                   {/* Photo & GPS indicator pills */}
                   <div className="flex items-center space-x-1.5">
                     {cust.gpsLocation && (

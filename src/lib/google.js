@@ -1,7 +1,7 @@
 import { google } from 'googleapis';
 import fs from 'fs';
 import path from 'path';
-import { parseNumber, parsePaymentCell } from './utils.js';
+import { parseNumber, parsePaymentCell, getCustomerRiskStatus } from './utils.js';
 
 // Helper to convert column index (0-based) to A1 notation column letter (0 -> A, 27 -> AB)
 export function colIndexToLetter(colIndex) {
@@ -1057,6 +1057,48 @@ export async function getPnLAndDashboardData(preloadedInvestments = null) {
 
   const weeklyTrends = Object.values(weekCollectionsMap);
 
+  // High-Risk / Danger borrowers summary across both villages
+  const dangerAccounts = [];
+  const collectDangerFromVillage = (customersList, villageKey, villageLabel) => {
+    customersList.forEach(c => {
+      const risk = getCustomerRiskStatus(c);
+      if (risk.isDanger) {
+        dangerAccounts.push({
+          sNo: c.sNo,
+          nameTe: c.nameTe,
+          nameEn: c.nameEn,
+          villageKey,
+          villageLabel,
+          colony: c.colony,
+          phone: c.phone,
+          surety: c.surety,
+          amount: c.amount,
+          totalPaid: c.totalPaid,
+          remainingDue: c.remainingDue,
+          isMonthly: c.isMonthly,
+          missedWeeks: risk.missedWeeks,
+          paidRatioPct: risk.paidRatioPct,
+          elapsedWeeks: risk.elapsedWeeks,
+          expectedTillDate: risk.expectedTillDate,
+          badgeTe: risk.badgeTe,
+          detailTe: risk.detailTe,
+        });
+      }
+    });
+  };
+  collectDangerFromVillage(activeEdurlanka, 'edurlanka', 'ఎదుర్లంక');
+  collectDangerFromVillage(activeKothapalli, 'kothapalli', 'కొత్తపల్లి');
+
+  dangerAccounts.sort((a, b) => (b.missedWeeks - a.missedWeeks) || (a.paidRatioPct - b.paidRatioPct));
+
+  const riskSummary = {
+    count: dangerAccounts.length,
+    edurlankaCount: dangerAccounts.filter(a => a.villageKey === 'edurlanka').length,
+    kothapalliCount: dangerAccounts.filter(a => a.villageKey === 'kothapalli').length,
+    totalRemainingDue: dangerAccounts.reduce((acc, a) => acc + a.remainingDue, 0),
+    accounts: dangerAccounts,
+  };
+
   return {
     kpis: {
       bagBalance,
@@ -1099,5 +1141,6 @@ export async function getPnLAndDashboardData(preloadedInvestments = null) {
     },
     partnerEquity,
     weeklyTrends,
+    riskSummary,
   };
 }

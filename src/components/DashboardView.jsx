@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Wallet,
   Coins,
@@ -13,13 +13,19 @@ import {
   Calendar,
   Sparkles,
   Compass,
+  AlertTriangle,
+  Phone,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { formatINR } from '@/lib/utils';
 
 export default function DashboardView({ data, onNavigate, onOpenAddCustomer }) {
+  const [showDangerList, setShowDangerList] = useState(false);
+
   if (!data) return null;
 
-  const { kpis, villages, partnerEquity, weeklyTrends } = data;
+  const { kpis, villages, partnerEquity, weeklyTrends, riskSummary } = data;
 
   return (
     <div className="space-y-5 pb-20 pt-2 animate-fadeIn">
@@ -132,6 +138,100 @@ export default function DashboardView({ data, onNavigate, onOpenAddCustomer }) {
           </div>
         </div>
       </div>
+
+      {/* High-Risk / Danger Accounts Alert Banner */}
+      {riskSummary && riskSummary.count > 0 && (
+        <div className="bg-rose-50/90 dark:bg-[#230B14] rounded-2xl border border-rose-300 dark:border-rose-500/55 shadow-sm dark:shadow-[0_4px_24px_rgba(244,63,94,0.18)] overflow-hidden transition-all">
+          <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start space-x-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-rose-600/30">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-black text-sm sm:text-base text-rose-950 dark:text-rose-100">
+                    డేంజర్ / బకాయి ఖాతాల అలర్ట్ ({riskSummary.count} మంది)
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-600 text-white">
+                    బాకీ: {formatINR(riskSummary.totalRemainingDue)}
+                  </span>
+                </div>
+                <p className="text-[11px] sm:text-xs text-rose-800 dark:text-rose-300 font-semibold mt-0.5">
+                  ≤ 50% కట్టి కనీసం 3+ వారాలు బాకీ ఉన్నవారు (లేదా నెల గడువు 3+ వారాలు దాటినవారు)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
+              {riskSummary.edurlankaCount > 0 && (
+                <button
+                  onClick={() => onNavigate('edurlanka')}
+                  className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#131C30] text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40 text-xs font-bold hover:bg-rose-100 transition-colors"
+                >
+                  ఎదుర్లంక ({riskSummary.edurlankaCount}) ➔
+                </button>
+              )}
+              {riskSummary.kothapalliCount > 0 && (
+                <button
+                  onClick={() => onNavigate('kothapalli')}
+                  className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#131C30] text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40 text-xs font-bold hover:bg-rose-100 transition-colors"
+                >
+                  కొత్తపల్లి ({riskSummary.kothapalliCount}) ➔
+                </button>
+              )}
+              <button
+                onClick={() => setShowDangerList((prev) => !prev)}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-sm flex items-center space-x-1 active:scale-95 transition-all"
+              >
+                <span>{showDangerList ? 'లిస్ట్ దాచు' : 'పేర్లు చూడండి'}</span>
+                {showDangerList ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          {showDangerList && (
+            <div className="border-t border-rose-200 dark:border-rose-500/30 bg-white/70 dark:bg-[#16070C]/80 p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {riskSummary.accounts.map((acc, idx) => (
+                <div
+                  key={`${acc.villageKey}_${acc.sNo}_${idx}`}
+                  className="p-3 rounded-xl bg-rose-50/90 dark:bg-[#230B14] border border-rose-300 dark:border-rose-500/45 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-black text-slate-900 dark:text-white truncate">
+                      #{acc.sNo} {acc.nameTe}
+                    </div>
+                    <div className="text-[10px] font-bold text-rose-800 dark:text-rose-300 mt-0.5">
+                      {acc.villageLabel} • {acc.badgeTe}
+                    </div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold mt-0.5">
+                      కట్టింది: {formatINR(acc.totalPaid)} • బాకీ:{' '}
+                      <strong className="text-rose-600 dark:text-rose-400">{formatINR(acc.remainingDue)}</strong>
+                      {acc.surety ? ` • ష్యూరిటీ #${acc.surety}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-1.5 shrink-0">
+                    {acc.phone && (
+                      <a
+                        href={`tel:${acc.phone}`}
+                        title={`కాల్: ${acc.phone}`}
+                        className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 flex items-center justify-center"
+                      >
+                        <Phone className="w-3.5 h-3.5 fill-current" />
+                      </a>
+                    )}
+                    <button
+                      onClick={() => onNavigate(acc.villageKey)}
+                      className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black"
+                    >
+                      చూడు ➔
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Village Recovery Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

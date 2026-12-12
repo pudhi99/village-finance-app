@@ -214,9 +214,122 @@ export function getMonthlyDueSaturday(joinDateStr, monthIndex = 1) {
 }
 
 /**
+ * Returns the YYYYMMDD comparable integer for the current/latest Saturday
+ */
+export function getCurrentSaturdayComparable(referenceDate = new Date()) {
+  const { satDate } = getSaturdayDateInfo(referenceDate);
+  return (
+    satDate.getFullYear() * 10000 +
+    (satDate.getMonth() + 1) * 100 +
+    satDate.getDate()
+  );
+}
+
+/**
+ * Standard weekly installment amount by loan face value
+ */
+export function getWeeklyInstallmentAmount(amount) {
+  const num = parseNumber(amount);
+  if (num === 25000) return 1000;
+  if (num === 18750) return 750;
+  if (num === 12500) return 500;
+  if (num === 6300 || num === 6250) return 250;
+  if (num === 5000) return 200;
+  if (num === 2500) return 100;
+  if (num === 1250) return 50;
+  return Math.round(num / 25);
+}
+
+function comparableToDate(comp) {
+  const y = Math.floor(comp / 10000);
+  const m = Math.floor((comp % 10000) / 100) - 1;
+  const d = comp % 100;
+  return new Date(y, m, d);
+}
+
+/**
+ * Evaluates whether a borrower is High-Risk / Danger (Red Alert):
+ * - Weekly scheme: >= 3 elapsed weeks, missed >= 3 weeks equivalent, AND paid <= 50% of expected amount till date
+ * - Monthly scheme: next due Saturday is overdue by >= 21 days (3+ weeks late)
+ */
+export function getCustomerRiskStatus(customer, currentSaturdayComparable = getCurrentSaturdayComparable()) {
+  const safeEmpty = {
+    isDanger: false,
+    paidRatioPct: 100,
+    missedWeeks: 0,
+    elapsedWeeks: 0,
+    expectedTillDate: 0,
+    overdueDays: 0,
+    badgeTe: '',
+    detailTe: '',
+  };
+
+  if (!customer || customer.isStruckOut || customer.remainingDue <= 0) {
+    return safeEmpty;
+  }
+
+  if (customer.isMonthly) {
+    const paidCount = (customer.weeklyPayments || []).filter((p) => p.amount > 0).length;
+    const nextDue = getMonthlyDueSaturday(customer.date, paidCount + 1);
+    if (!nextDue || nextDue.comparable >= currentSaturdayComparable) {
+      return safeEmpty;
+    }
+
+    const diffMs = comparableToDate(currentSaturdayComparable) - comparableToDate(nextDue.comparable);
+    const overdueDays = Math.max(0, Math.round(diffMs / (1000 * 60 * 60 * 24)));
+    const overdueWeeks = Math.floor(overdueDays / 7);
+    const isDanger = overdueDays >= 21;
+
+    return {
+      isDanger,
+      paidRatioPct: 0,
+      missedWeeks: overdueWeeks,
+      elapsedWeeks: overdueWeeks,
+      expectedTillDate: customer.amount === 14000 ? 1400 : 2100,
+      overdueDays,
+      badgeTe: isDanger ? `⚠️ డేంజర్ • నెల వాయిదా ${overdueWeeks} వారాలు ఆలస్యం` : '',
+      detailTe: isDanger ? `డ్యూ తేదీ ${nextDue.formatted} దాటి ${overdueDays} రోజులైనా కట్టలేదు` : '',
+    };
+  }
+
+  // Weekly scheme
+  const applicable = (customer.weeklyPayments || []).filter((p) =>
+    isWeekApplicableForCustomer(p.weekHeader, customer.date, p.amount > 0)
+  );
+  const elapsedWeeks = applicable.length;
+  const inst = getWeeklyInstallmentAmount(customer.amount);
+  const expectedTillDate = elapsedWeeks * inst;
+
+  if (elapsedWeeks < 3 || expectedTillDate <= 0) {
+    return {
+      ...safeEmpty,
+      elapsedWeeks,
+      expectedTillDate,
+    };
+  }
+
+  const paidRatioPct = Math.min(100, Math.round((customer.totalPaid / expectedTillDate) * 100));
+  const missedWeeks = Math.max(0, Math.round((expectedTillDate - customer.totalPaid) / (inst || 1)));
+  const isDanger = elapsedWeeks >= 3 && missedWeeks >= 3 && paidRatioPct <= 50;
+
+  return {
+    isDanger,
+    paidRatioPct,
+    missedWeeks,
+    elapsedWeeks,
+    expectedTillDate,
+    overdueDays: 0,
+    badgeTe: isDanger ? `⚠️ డేంజర్ • ${missedWeeks} వారాలు బాకీ (${paidRatioPct}%)` : '',
+    detailTe: isDanger
+      ? `${elapsedWeeks} వారాలకు ${formatINR(expectedTillDate)} కట్టాలి • కట్టింది ${formatINR(customer.totalPaid)} (${paidRatioPct}%)`
+      : '',
+  };
+}
+
+/**
  * Determines whether this monthly customer is due for collection this Saturday or can be skipped.
  */
-export function getMonthlyCustomerStatus(customer, currentSaturdayComparable = 20261121) {
+export function getMonthlyCustomerStatus(customer, currentSaturdayComparable = getCurrentSaturdayComparable()) {
   if (!customer || !customer.isMonthly) return null;
 
   if (customer.remainingDue <= 0) {

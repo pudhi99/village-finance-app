@@ -23,7 +23,8 @@ import {
   ChevronRight,
   ExternalLink,
   HelpCircle,
-  Zap
+  Zap,
+  AlertTriangle
 } from 'lucide-react';
 import {
   formatINR,
@@ -33,7 +34,8 @@ import {
   getMonthlyCustomerStatus,
   isWeekApplicableForCustomer,
   getSaturdayDateInfo,
-  resolveSaturdayWeekHeader
+  resolveSaturdayWeekHeader,
+  getCustomerRiskStatus
 } from '@/lib/utils';
 import { getSchemeByFaceValue } from '@/lib/schemes';
 
@@ -412,6 +414,7 @@ export default function LineCollectionSystem({
 
         const followUp = followUps[customerKey];
         const isPromised = !!followUp;
+        const risk = getCustomerRiskStatus(cust);
 
         // Check if customer paid in the active Saturday column
         let todayPayment = null;
@@ -446,7 +449,7 @@ export default function LineCollectionSystem({
           } else {
             isDueToday = cust.remainingDue > 0;
             if (cust.isMonthly) {
-              const st = getMonthlyCustomerStatus(cust, 20261121);
+              const st = getMonthlyCustomerStatus(cust);
               dueBadgeText = st?.badgeTe || 'నెల శనివారం బాకీ';
             } else {
               dueBadgeText = 'ఈ వారం వసూలు చేయాలి';
@@ -455,7 +458,7 @@ export default function LineCollectionSystem({
         } else {
           // BEFORE LINE IS STARTED (Normal overview mode):
           if (cust.isMonthly) {
-            const st = getMonthlyCustomerStatus(cust, 20261121);
+            const st = getMonthlyCustomerStatus(cust);
             isDueToday = cust.remainingDue > 0 && (st?.isDueThisSaturday || false);
             dueBadgeText = cust.remainingDue <= 0 ? 'మొత్తం పూర్తయింది' : (st?.badgeTe || 'నెల స్కీమ్');
           } else {
@@ -495,6 +498,8 @@ export default function LineCollectionSystem({
           isCollectedToday,
           todayPaidAmount,
           todayPaymentMode,
+          risk,
+          isDanger: risk.isDanger,
         });
       });
     };
@@ -539,6 +544,9 @@ export default function LineCollectionSystem({
       }
 
       // 3. Type Filter
+      if (typeFilter === 'danger') {
+        return c.isDanger;
+      }
       if (isLineActive) {
         if (typeFilter === 'due_only') {
           return c.isDueToday && !c.isCollectedToday && !c.isPromised;
@@ -607,6 +615,9 @@ export default function LineCollectionSystem({
       }
 
       // map filter toggle
+      if (mapFilterMode === 'danger_only') {
+        return c.isDanger;
+      }
       if (mapFilterMode === 'due_only') {
         if (isLineActive) {
           return c.isDueToday && !c.isCollectedToday;
@@ -629,6 +640,7 @@ export default function LineCollectionSystem({
       const withGpsCount = processedCustomers.filter((c) => c.hasGPS).length;
       const noGpsCount = processedCustomers.filter((c) => !c.hasGPS).length;
       const within100m = processedCustomers.filter((c) => c.distanceMeters !== null && c.distanceMeters <= 100).length;
+      const dangerCount = processedCustomers.filter((c) => c.isDanger).length;
 
       return {
         totalDue: todayPendingCount,
@@ -641,6 +653,7 @@ export default function LineCollectionSystem({
         withGpsCount,
         noGpsCount,
         within100m,
+        dangerCount,
       };
     }
 
@@ -651,6 +664,7 @@ export default function LineCollectionSystem({
     const withGpsCount = processedCustomers.filter((c) => c.hasGPS).length;
     const noGpsCount = processedCustomers.filter((c) => !c.hasGPS).length;
     const within100m = processedCustomers.filter((c) => c.distanceMeters !== null && c.distanceMeters <= 100).length;
+    const dangerCount = processedCustomers.filter((c) => c.isDanger).length;
 
     return {
       totalDue,
@@ -663,6 +677,7 @@ export default function LineCollectionSystem({
       withGpsCount,
       noGpsCount,
       within100m,
+      dangerCount,
     };
   }, [processedCustomers, followUps, isLineActive]);
 
@@ -1076,6 +1091,19 @@ export default function LineCollectionSystem({
               >
                 🔥 ఇంకా వసూలు కావాల్సినవి ({counts.todayPendingCount})
               </button>
+              {counts.dangerCount > 0 && (
+                <button
+                  onClick={() => setTypeFilter(typeFilter === 'danger' ? 'due_only' : 'danger')}
+                  className={`px-3 py-1.5 rounded-xl font-black whitespace-nowrap transition-all border flex items-center space-x-1 ${
+                    typeFilter === 'danger'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-md shadow-rose-950/25'
+                      : 'bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/50 shadow-[0_0_10px_rgba(244,63,94,0.2)]'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>డేంజర్ ({counts.dangerCount})</span>
+                </button>
+              )}
               <button
                 onClick={() => setTypeFilter('collected')}
                 className={`px-3 py-1.5 rounded-xl font-black whitespace-nowrap transition-all border ${
@@ -1139,6 +1167,19 @@ export default function LineCollectionSystem({
               >
                 🔥 బాకీ ఉన్నవారు ({counts.totalDue})
               </button>
+              {counts.dangerCount > 0 && (
+                <button
+                  onClick={() => setTypeFilter(typeFilter === 'danger' ? 'due_only' : 'danger')}
+                  className={`px-3 py-1.5 rounded-xl font-black whitespace-nowrap transition-all border flex items-center space-x-1 ${
+                    typeFilter === 'danger'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-md shadow-rose-950/25'
+                      : 'bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/50 shadow-[0_0_10px_rgba(244,63,94,0.2)]'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>డేంజర్ ({counts.dangerCount})</span>
+                </button>
+              )}
               <button
                 onClick={() => setTypeFilter('weekly')}
                 className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all border ${
@@ -1212,7 +1253,7 @@ export default function LineCollectionSystem({
             <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center space-x-1">
               <span>మ్యాప్‌లో చూపించాల్సినవి:</span>
             </span>
-            <div className="flex items-center space-x-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 onClick={() => setMapFilterMode('all_pinned')}
                 className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all ${
@@ -1233,6 +1274,19 @@ export default function LineCollectionSystem({
               >
                 🔥 కేవలం బాకీ ఉన్నవారు
               </button>
+              {counts.dangerCount > 0 && (
+                <button
+                  onClick={() => setMapFilterMode('danger_only')}
+                  className={`px-3 py-1.5 rounded-lg font-black text-xs transition-all flex items-center space-x-1 ${
+                    mapFilterMode === 'danger_only'
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40'
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>డేంజర్ ({counts.dangerCount})</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1270,25 +1324,34 @@ export default function LineCollectionSystem({
             filteredCustomers.map((c) => {
               const isActionBusy = !!quickActionLoading[c.customerKey];
               const isPinBusy = !!pinningLoading[c.customerKey];
+              const isRedDanger = c.isDanger && !(isLineActive && c.isCollectedToday);
 
               return (
                 <div
                   key={c.customerKey}
-                  className={`bg-white dark:bg-[#0D1527] rounded-2xl border transition-all overflow-hidden ${
-                    c.isPromised
-                      ? 'border-purple-300 dark:border-purple-500/40 shadow-md shadow-purple-950/20'
+                  className={`rounded-2xl border transition-all overflow-hidden ${
+                    isRedDanger
+                      ? 'bg-rose-50/90 dark:bg-[#230B14] border-rose-400 dark:border-rose-500/65 shadow-md shadow-rose-950/15 dark:shadow-[0_4px_24px_rgba(244,63,94,0.22)]'
+                      : c.isPromised
+                      ? 'bg-white dark:bg-[#0D1527] border-purple-300 dark:border-purple-500/40 shadow-md shadow-purple-950/20'
                       : c.isMonthly && c.isDueToday
-                      ? 'border-amber-300 dark:border-amber-500/40 shadow-sm'
+                      ? 'bg-white dark:bg-[#0D1527] border-amber-300 dark:border-amber-500/40 shadow-sm'
                       : c.isDueToday
-                      ? 'border-emerald-300 dark:border-emerald-500/30 shadow-sm'
-                      : 'border-slate-200 dark:border-white/[0.08] opacity-80'
+                      ? 'bg-white dark:bg-[#0D1527] border-emerald-300 dark:border-emerald-500/30 shadow-sm'
+                      : 'bg-white dark:bg-[#0D1527] border-slate-200 dark:border-white/[0.08] opacity-80'
                   }`}
                 >
                   <div className="p-4">
                     {/* Top Row: S.No, Name, Distance & Due Badge */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start space-x-2.5">
-                        <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                        <span
+                          className={`w-8 h-8 rounded-xl text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm ${
+                            isRedDanger
+                              ? 'bg-gradient-to-br from-rose-600 to-red-600 shadow-rose-600/35'
+                              : 'bg-gradient-to-br from-teal-600 to-emerald-600'
+                          }`}
+                        >
                           #{c.sNo}
                         </span>
                         <div>
@@ -1304,6 +1367,12 @@ export default function LineCollectionSystem({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {isRedDanger && c.risk?.badgeTe && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-600 text-white border border-rose-500 flex items-center space-x-1 shadow-sm">
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>{c.risk.badgeTe}</span>
+                              </span>
+                            )}
                             {/* Village & Colony */}
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-[#131C30] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">
                               {c.villageLabel} {c.colony ? `• ${c.colony}` : ''}
@@ -1374,6 +1443,14 @@ export default function LineCollectionSystem({
                         </a>
                       )}
                     </div>
+
+                    {/* High-Risk Danger Alert Strip */}
+                    {isRedDanger && c.risk?.detailTe && (
+                      <div className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-rose-100/90 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/40 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center space-x-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span>{c.risk.detailTe}</span>
+                      </div>
+                    )}
 
                     {/* Financial Summary */}
                     <div className="flex items-center justify-between mt-3 p-2.5 bg-slate-50 dark:bg-[#131C30]/70 rounded-xl border border-slate-100 dark:border-white/[0.06] text-xs">
@@ -1678,6 +1755,8 @@ function InteractiveLeafletMap({
       //   - Else weekly due: Emerald (#10B981) with `#${c.sNo}`
       let pinColor = '#10B981';
       let pinText = `#${c.sNo}`;
+      let pinBorderColor = '#FFFFFF';
+      let isDangerPin = false;
 
       if (isLineActive) {
         if (c.isCollectedToday) {
@@ -1686,6 +1765,11 @@ function InteractiveLeafletMap({
         } else if (c.isPromised) {
           pinColor = '#9333EA';
           pinText = '⏱';
+        } else if (c.isDanger) {
+          pinColor = '#E11D48';
+          pinBorderColor = '#FEF08A';
+          pinText = `${c.sNo}!`;
+          isDangerPin = true;
         } else if (c.isMonthly && c.isDueToday) {
           pinColor = '#F59E0B';
         } else if (c.remainingDue <= 0) {
@@ -1695,6 +1779,11 @@ function InteractiveLeafletMap({
       } else {
         if (c.isPromised) {
           pinColor = '#9333EA';
+        } else if (c.isDanger && c.remainingDue > 0) {
+          pinColor = '#E11D48';
+          pinBorderColor = '#FEF08A';
+          pinText = `${c.sNo}!`;
+          isDangerPin = true;
         } else if (c.isMonthly && c.isDueToday) {
           pinColor = '#F59E0B';
         } else if (c.remainingDue <= 0 || !c.isDueToday) {
@@ -1706,12 +1795,12 @@ function InteractiveLeafletMap({
       const customPin = L.divIcon({
         className: 'custom-customer-pin',
         html: `
-          <div style="background-color: ${pinColor}; width: 28px; height: 28px; border-radius: 9999px; border: 2.5px solid #FFFFFF; box-shadow: 0 4px 10px rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; color: #FFFFFF; font-weight: 900; font-size: ${pinText === '✓' ? '13px' : '10px'}; font-family: sans-serif;">
+          <div style="background-color: ${pinColor}; width: ${isDangerPin ? '32px' : '28px'}; height: ${isDangerPin ? '32px' : '28px'}; border-radius: 9999px; border: 2.5px solid ${pinBorderColor}; box-shadow: ${isDangerPin ? '0 0 14px rgba(225,29,72,0.85)' : '0 4px 10px rgba(0,0,0,0.5)'}; display: flex; align-items: center; justify-content: center; color: #FFFFFF; font-weight: 900; font-size: ${pinText === '✓' ? '13px' : '10px'}; font-family: sans-serif;">
             ${pinText}
           </div>
         `,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
+        iconSize: isDangerPin ? [32, 32] : [28, 28],
+        iconAnchor: isDangerPin ? [16, 16] : [14, 14],
       });
 
       let statusHtml = '';
@@ -1734,10 +1823,15 @@ function InteractiveLeafletMap({
             : `<div style="font-size: 12px; font-weight: 800; color: #E11D48; margin: 4px 0;">బాకీ: ₹${c.dueAmount} (${c.dueBadgeText})</div>`;
       }
 
+      const dangerBannerHtml = isDangerPin && c.risk?.badgeTe
+        ? `<div style="background:#FFF1F2; border:1px solid #FDA4AF; color:#BE123C; font-size:10px; font-weight:900; padding:3px 6px; border-radius:6px; margin:4px 0;">${c.risk.badgeTe}</div>`
+        : '';
+
       const popupHtml = `
         <div style="font-family: system-ui, sans-serif; min-width: 175px; padding: 2px;">
           <div style="font-weight: 900; font-size: 13px; color: #0F172A;">#${c.sNo} ${c.nameTe}</div>
           <div style="font-size: 11px; color: #64748B; margin-top: 2px;">${c.villageLabel} ${c.colony ? '• ' + c.colony : ''}</div>
+          ${dangerBannerHtml}
           ${statusHtml}
           ${c.distanceMeters !== null ? `<div style="font-size: 10px; font-weight: 700; color: #2563EB;">దూరం: ${formatDistance(c.distanceMeters)}</div>` : ''}
           <div style="margin-top: 8px; display: flex; gap: 4px;">
@@ -1775,7 +1869,11 @@ function InteractiveLeafletMap({
         </span>
 
         {/* Legend */}
-        <div className="flex items-center space-x-2 text-[10px] font-bold">
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
+          <span className="flex items-center space-x-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600 ring-1 ring-amber-300" />
+            <span className="text-rose-600 dark:text-rose-400 font-black">డేంజర్</span>
+          </span>
           <span className="flex items-center space-x-1">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
             <span className="text-slate-600 dark:text-slate-300">వారం</span>
